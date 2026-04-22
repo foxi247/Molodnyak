@@ -1,0 +1,611 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USER & AUTH SYSTEM
+// ============================================
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String?
+  passwordHash  String?
+  avatar        String?
+  phone         String?
+  role          String   @default("user") // super_admin, admin, content_manager, crm_operator, moderator, ai_manager, marketing_manager, user
+  isActive      Boolean  @default(true)
+  lastLoginAt   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  contactRequests ContactRequest[]
+  eventRegistrations EventRegistration[]
+  applications    Application[]
+  crmNotes        CrmNote[]
+  crmActivities   CrmActivity[]
+  aiChatSessions  AiChatSession[]
+  notifications   Notification[]
+  loginHistory    LoginHistory[]
+}
+
+model LoginHistory {
+  id        String   @id @default(cuid())
+  userId    String
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id])
+}
+
+// ============================================
+// SITE SETTINGS & CONFIGURATION
+// ============================================
+
+model SiteSetting {
+  id    String @id @default(cuid())
+  key   String @unique
+  value String // JSON string for complex values
+  group String @default("general") // general, branding, theme, seo, analytics, integrations, ai, crm, notifications, forms, chatbot, automation, language
+  label String?
+  type  String @default("text") // text, textarea, number, boolean, color, json, image, select
+  updatedAt DateTime @updatedAt
+}
+
+model SiteSection {
+  id        String   @id @default(cuid())
+  key       String   @unique // e.g., "hero", "about_preview", "programs_preview"
+  type      String   @default("custom") // hero, features, stats, cta, gallery, testimonials, custom
+  order     Int      @default(0)
+  isEnabled Boolean  @default(true)
+  settings  String   @default("{}") // JSON: section-specific settings
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  translations SiteSectionTranslation[]
+}
+
+model SiteSectionTranslation {
+  id        String @id @default(cuid())
+  sectionId String
+  locale    String // ru, en
+  title     String?
+  subtitle  String?
+  content   String? // JSON for rich content
+  ctaText   String?
+  ctaLink   String?
+
+  section   SiteSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@unique([sectionId, locale])
+}
+
+model Menu {
+  id        String   @id @default(cuid())
+  key       String   @unique // "main", "footer", "admin"
+  label     String?
+  order     Int      @default(0)
+  isEnabled Boolean  @default(true)
+  items     String   @default("[]") // JSON array of menu items
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================
+// CONTENT MANAGEMENT SYSTEM (CMS)
+// ============================================
+
+model Page {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  type      String   @default("page") // page, home, about, programs, events, news, projects, opportunities, gallery, contact
+  order     Int      @default(0)
+  isEnabled Boolean  @default(true)
+  template  String?  // page template name
+  seo       String   @default("{}") // JSON: {title, description, keywords, ogImage}
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  translations PageTranslation[]
+}
+
+model PageTranslation {
+  id        String @id @default(cuid())
+  pageId    String
+  locale    String
+  title     String
+  content   String? // Markdown or JSON rich content
+  excerpt   String?
+
+  page      Page   @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@unique([pageId, locale])
+}
+
+model NewsArticle {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  category    String   @default("general") // general, announcement, education, sports, technology, community
+  tags        String   @default("[]") // JSON array
+  image       String?
+  isFeatured  Boolean  @default(false)
+  isPublished Boolean  @default(false)
+  authorId    String?
+  publishedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  translations NewsTranslation[]
+}
+
+model NewsTranslation {
+  id        String @id @default(cuid())
+  newsId    String
+  locale    String
+  title     String
+  content   String?
+  excerpt   String?
+
+  news      NewsArticle @relation(fields: [newsId], references: [id], onDelete: Cascade)
+
+  @@unique([newsId, locale])
+}
+
+model Event {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  category      String   @default("general") // general, education, sports, technology, community, creative, entrepreneurship
+  eventType     String   @default("offline") // offline, online, hybrid
+  location      String?
+  startDate     DateTime
+  endDate       DateTime?
+  image         String?
+  capacity      Int?
+  isRegistrationOpen Boolean @default(true)
+  isPublished   Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  translations      EventTranslation[]
+  registrations     EventRegistration[]
+}
+
+model EventTranslation {
+  id        String @id @default(cuid())
+  eventId   String
+  locale    String
+  title     String
+  content   String?
+  excerpt   String?
+
+  event     Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, locale])
+}
+
+model EventRegistration {
+  id        String   @id @default(cuid())
+  eventId   String
+  userId    String?
+  name      String
+  email     String
+  phone     String?
+  status    String   @default("registered") // registered, confirmed, cancelled, attended
+  notes     String?
+  createdAt DateTime @default(now())
+
+  event     Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User?   @relation(fields: [userId], references: [id])
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  category    String   @default("general") // general, innovation, startup, community, social
+  status      String   @default("active") // active, completed, paused, planning
+  image       String?
+  images      String   @default("[]") // JSON array of image URLs
+  startDate   DateTime?
+  endDate     DateTime?
+  progress    Int      @default(0) // 0-100
+  isPublished Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  translations ProjectTranslation[]
+}
+
+model ProjectTranslation {
+  id        String @id @default(cuid())
+  projectId String
+  locale    String
+  title     String
+  content   String?
+  excerpt   String?
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, locale])
+}
+
+model Opportunity {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  category    String   @default("grant") // grant, internship, competition, scholarship, training
+  deadline    DateTime?
+  link        String?
+  image       String?
+  isPublished Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  translations OpportunityTranslation[]
+  applications Application[]
+}
+
+model OpportunityTranslation {
+  id            String @id @default(cuid())
+  opportunityId String
+  locale        String
+  title         String
+  content       String?
+  excerpt       String?
+  requirements  String?
+
+  opportunity   Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@unique([opportunityId, locale])
+}
+
+model Application {
+  id             String   @id @default(cuid())
+  opportunityId  String?
+  userId         String?
+  name           String
+  email          String
+  phone          String?
+  message        String?
+  status         String   @default("pending") // pending, reviewed, accepted, rejected
+  crmStatus      String   @default("new") // new, contacted, qualified, converted, lost
+  notes          String?
+  tags           String   @default("[]")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  opportunity    Opportunity? @relation(fields: [opportunityId], references: [id])
+  user           User?        @relation(fields: [userId], references: [id])
+}
+
+// ============================================
+// MEDIA GALLERY
+// ============================================
+
+model MediaItem {
+  id        String   @id @default(cuid())
+  type      String   @default("image") // image, video
+  url       String
+  thumbnail String?
+  title     String?
+  alt       String?
+  albumId   String?
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  album     Album?   @relation(fields: [albumId], references: [id])
+}
+
+model Album {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  coverImage  String?
+  isPublished Boolean  @default(true)
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  translations AlbumTranslation[]
+  items        MediaItem[]
+}
+
+model AlbumTranslation {
+  id       String @id @default(cuid())
+  albumId  String
+  locale   String
+  title    String
+  description String?
+
+  album    Album  @relation(fields: [albumId], references: [id], onDelete: Cascade)
+
+  @@unique([albumId, locale])
+}
+
+// ============================================
+// FAQ & TEAM
+// ============================================
+
+model FaqItem {
+  id        String   @id @default(cuid())
+  order     Int      @default(0)
+  isEnabled Boolean  @default(true)
+  translations FaqTranslation[]
+}
+
+model FaqTranslation {
+  id       String @id @default(cuid())
+  faqId    String
+  locale   String
+  question String
+  answer   String
+
+  faq      FaqItem @relation(fields: [faqId], references: [id], onDelete: Cascade)
+
+  @@unique([faqId, locale])
+}
+
+model TeamMember {
+  id        String   @id @default(cuid())
+  photo     String?
+  email     String?
+  phone     String?
+  order     Int      @default(0)
+  isEnabled Boolean  @default(true)
+  translations TeamMemberTranslation[]
+}
+
+model TeamMemberTranslation {
+  id        String @id @default(cuid())
+  memberId  String
+  locale    String
+  name      String
+  position  String?
+  bio       String?
+
+  member    TeamMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, locale])
+}
+
+model Partner {
+  id        String   @id @default(cuid())
+  logo      String?
+  website   String?
+  order     Int      @default(0)
+  isEnabled Boolean  @default(true)
+  translations PartnerTranslation[]
+}
+
+model PartnerTranslation {
+  id        String @id @default(cuid())
+  partnerId String
+  locale    String
+  name      String
+  description String?
+
+  partner   Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@unique([partnerId, locale])
+}
+
+// ============================================
+// CRM SYSTEM
+// ============================================
+
+model CrmLead {
+  id          String   @id @default(cuid())
+  name        String
+  email       String?
+  phone       String?
+  source      String   @default("website") // website, telegram, instagram, phone, referral, event, other
+  status      String   @default("new") // new, contacted, qualified, proposal, negotiation, converted, lost
+  pipeline    String   @default("default")
+  value       Float?
+  assignedTo  String?
+  tags        String   @default("[]")
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  crmNotes      CrmNote[]
+  crmActivities CrmActivity[]
+}
+
+model ContactRequest {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  phone     String?
+  subject   String?
+  message   String
+  source    String   @default("contact_form") // contact_form, telegram, instagram, phone
+  status    String   @default("new") // new, in_progress, resolved, closed
+  assignedTo String?
+  userId    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User?   @relation(fields: [userId], references: [id])
+  crmNotes  CrmNote[]
+  crmActivities CrmActivity[]
+}
+
+model CrmNote {
+  id        String   @id @default(cuid())
+  content   String
+  leadId    String?
+  contactRequestId String?
+  userId    String?
+  createdAt DateTime @default(now())
+
+  lead     CrmLead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  contact  ContactRequest? @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  user     User?           @relation(fields: [userId], references: [id])
+}
+
+model CrmActivity {
+  id        String   @id @default(cuid())
+  type      String   @default("note") // note, call, email, meeting, follow_up, status_change
+  content   String?
+  leadId    String?
+  contactRequestId String?
+  userId    String?
+  scheduledAt DateTime?
+  completedAt  DateTime?
+  createdAt DateTime @default(now())
+
+  lead     CrmLead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  contact  ContactRequest? @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  user     User?           @relation(fields: [userId], references: [id])
+}
+
+// ============================================
+// AI SYSTEM
+// ============================================
+
+model AiProvider {
+  id          String   @id @default(cuid())
+  name        String   @unique // openai, anthropic, google, mistral, groq, openrouter, custom
+  displayName String?
+  apiKey      String?
+  baseUrl     String?
+  isEnabled   Boolean  @default(false)
+  models      String   @default("[]") // JSON array of available models
+  config      String   @default("{}") // JSON: temperature, maxTokens, etc.
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model AiConfig {
+  id                String @id @default(cuid())
+  purpose           String @unique // public_assistant, admin_assistant, translation, content_generation, automation
+  providerId        String?
+  model             String?
+  systemPrompt      String?
+  temperature       Float  @default(0.7)
+  maxTokens         Int    @default(2048)
+  fallbackProviderId String?
+  isEnabled         Boolean @default(true)
+  config            String  @default("{}") // JSON: additional config
+  updatedAt         DateTime @updatedAt
+}
+
+model AiChatSession {
+  id        String   @id @default(cuid())
+  userId    String?
+  type      String   @default("public") // public, admin
+  messages  String   @default("[]") // JSON array of messages
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User?   @relation(fields: [userId], references: [id])
+}
+
+model AiUsageLog {
+  id          String   @id @default(cuid())
+  provider    String
+  model       String
+  purpose     String
+  promptTokens  Int    @default(0)
+  completionTokens Int @default(0)
+  duration    Int      @default(0) // ms
+  success     Boolean  @default(true)
+  error       String?
+  createdAt   DateTime @default(now())
+}
+
+// ============================================
+// NOTIFICATIONS
+// ============================================
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String?
+  type      String   @default("info") // info, success, warning, error, crm, ai, social
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      User?   @relation(fields: [userId], references: [id])
+}
+
+// ============================================
+// SOCIAL INTEGRATIONS
+// ============================================
+
+model SocialIntegration {
+  id          String   @id @default(cuid())
+  platform    String   @unique // telegram, instagram, whatsapp
+  config      String   @default("{}") // JSON: token, chatId, webhookUrl, etc.
+  isEnabled   Boolean  @default(false)
+  lastSyncAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model SocialMessage {
+  id          String   @id @default(cuid())
+  platform    String
+  externalId  String?
+  direction   String   @default("incoming") // incoming, outgoing
+  content     String
+  senderName  String?
+  senderId    String?
+  leadId      String?
+  isProcessed Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+// ============================================
+// DOCUMENTS
+// ============================================
+
+model Document {
+  id        String   @id @default(cuid())
+  fileUrl   String
+  fileType  String? // pdf, doc, xls, etc.
+  fileSize  Int?
+  category  String  @default("general")
+  isPublic  Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  translations DocumentTranslation[]
+}
+
+model DocumentTranslation {
+  id         String @id @default(cuid())
+  documentId String
+  locale     String
+  title      String
+  description String?
+
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, locale])
+}
+
+// ============================================
+// ANALYTICS (simplified)
+// ============================================
+
+model PageView {
+  id        String   @id @default(cuid())
+  page      String
+  referrer  String?
+  country   String?
+  device    String? // desktop, mobile, tablet
+  createdAt DateTime @default(now())
+}
+
+model AnalyticsEvent {
+  id        String   @id @default(cuid())
+  event     String
+  data      String   @default("{}") // JSON
+  createdAt DateTime @default(now())
+}
